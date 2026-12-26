@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Krikbuzz Live · India v Australia</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <strong
+          ><img src="/icon.svg" width="34" alt="" />Krikbuzz <i>Live</i></strong
+        ><button id="alerts">Wicket alerts</button
+        ><button id="account">Sign in</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="bar meta">
+        <span id="status" role="status">Connecting…</span
+        ><span>T20 &nbsp; / &nbsp; SIMULATED MATCH</span>
+      </div>
+      <section class="hero">
+        <svg class="art" viewBox="0 0 450 300" aria-hidden="true">
+          <defs>
+            <radialGradient id="red" cx=".32" cy=".22" r=".8">
+              <stop stop-color="#ff967d" />
+              <stop offset=".44" stop-color="#ff503c" />
+              <stop offset=".8" stop-color="#c92721" />
+              <stop offset="1" stop-color="#781719" />
+            </radialGradient>
+            <pattern
+              id="dots"
+              width="5"
+              height="5"
+              patternUnits="userSpaceOnUse"
+            >
+              <circle r="1" cx="1" cy="1" fill="#300" opacity=".22" />
+            </pattern>
+            <path id="seam" d="M-101 0 Q0 -44 101 0" />
+          </defs>
+          <g transform="translate(268 144) rotate(-36)">
+            <g stroke="#cefc68" fill="none">
+              <circle r="132" opacity=".55" />
+              <circle r="150" opacity=".35" />
+              <circle r="168" opacity=".2" />
+              <path
+                d="M-460 -60H-116M-310 80H-112M-360 92H-172M-410 -73H-160"
+                stroke-width="3"
+              />
+              <path d="M-340 8H-90M-300 26H-80" stroke-width="7" />
+            </g>
+            <circle r="102" fill="url(#red)" />
+            <circle r="101" fill="url(#dots)" />
+            <g stroke="#ffdabb" stroke-width="3" fill="none">
+              <use href="#seam" stroke="#711d18" stroke-width="6" />
+              <use href="#seam" />
+              <g stroke-dasharray="6 3">
+                <use href="#seam" y="-7" />
+                <use href="#seam" y="7" />
+                <use href="#seam" y="-13" />
+                <use href="#seam" y="13" />
+              </g>
+            </g>
+          </g>
+        </svg>
+        <div class="details">
+          <h1>India <em>vs</em> Australia</h1>
+          <div id="score" aria-live="polite">Loading score…</div>
+          <div id="context"></div>
+        </div>
+        <div class="strip">
+          <b>This over</b>
+          <div id="over"></div>
+          <strong id="runs"></strong>
+        </div>
+      </section>
+      <div class="grid">
+        <div>
+          <section class="card">
+            <nav>
+              <button data-tab="feed" aria-pressed="true">Commentary</button
+              ><button data-tab="bat">Scorecard</button
+              ><button data-tab="rank">Leaderboard</button>
+            </nav>
+            <div id="feed"></div>
+            <div id="bat" hidden></div>
+            <div id="rank" hidden></div>
+          </section>
+        </div>
+        <aside>
+          <section class="card pad">
+            <h2>Predict the over</h2>
+            <p id="prompt"></p>
+            <div id="choices">
+              <button>0-5</button><button>6-10</button><button>11+</button>
+            </div>
+            <small id="pickInfo"></small>
+          </section>
+          <section class="card pad">
+            <h2>✦ Ask the match</h2>
+            <p id="answer" aria-live="polite">
+              Ask about this innings, from the first ball to the latest.
+            </p>
+            <button id="sample">Who is the top scorer?</button>
+            <form id="ask">
+              <input
+                aria-label="Question"
+                required
+                maxlength="300"
+                placeholder="Ask a question…"
+              /><button id="voice" type="button" hidden>Talk</button
+              ><button aria-label="Ask">↑</button>
+            </form>
+          </section>
+          <section class="card pad">
+            <h2>Fan chat</h2>
+            <div id="chat" role="log"></div>
+            <form id="say">
+              <input
+                required
+                maxlength="280"
+                aria-label="Message"
+                placeholder="Join the conversation…"
+              /><button>Send</button>
+            </form>
+          </section>
+          <section class="card pad" id="recap" hidden></section>
+        </aside>
+      </div>
+    </main>
+    <dialog>
+      <form id="auth">
+        <button type="button" id="close" aria-label="Close">×</button>
+        <h2 id="title">Sign in</h2>
+        <input
+          name="name"
+          placeholder="Display name"
+          aria-label="Display name"
+          maxlength="40"
+          hidden
+        /><input
+          name="email"
+          type="email"
+          placeholder="Email"
+          aria-label="Email"
+          required
+        /><input
+          name="password"
+          type="password"
+          placeholder="Password (8+ characters)"
+          aria-label="Password"
+          minlength="8"
+          required
+        /><button>Continue</button
+        ><button type="button" id="switch">Create an account</button
+        ><span role="alert" id="authError"></span>
+      </form>
+    </dialog>
+    <div id="notice" role="alert" hidden></div>
+  </body>
+</html>
