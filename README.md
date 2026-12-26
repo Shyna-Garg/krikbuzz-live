@@ -21,14 +21,14 @@ To grant admin access, verify the account holder independently and run `node adm
 
 ## AI configuration
 
-The model script downloads [Qwen2.5 0.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) and verifies a pinned SHA-256 digest. Allow about 491 MB for the weights. The model runs locally in a worker thread with constrained decoding. No provider key is necessary. Check /api/ai/status for local readiness and the completed inference count. Run node check-ai.js separately to exercise real model outputs. The test suite uses a temporary Redis instance. Installing dev dependencies may require a C compiler and make.
+The model script downloads [SmolLM2 135M Instruct Q5_K_M](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) and verifies a pinned SHA-256 digest. Allow about 113 MB for the weights. The model runs locally in a worker thread with constrained decoding. No provider key is necessary. Check /api/ai/status for local readiness and the completed inference count. Run node check-ai.js separately to exercise real model outputs. The test suite uses a temporary Redis instance. Installing dev dependencies may require a C compiler and make.
 
 Optional overrides go in the service secret manager or process environment.
 
 | Variable | Purpose |
 | --- | --- |
 | LOCAL_AI | Set to off to disable local inference |
-| MODEL_PATH | Defaults to models/qwen.gguf |
+| MODEL_PATH | Defaults to models/smol.gguf |
 | AI_KEY | Server-only API key for an OpenAI-compatible chat completions provider |
 | AI_URL | Full chat completions endpoint, default https://api.openai.com/v1/chat/completions |
 | AI_MODEL | Provider model ID, default gpt-4o-mini |
@@ -41,7 +41,7 @@ For hosted AI only, at one request per delivery, budget for about 32,000 comment
 
 ## Deployment
 
-Run one always-on Docker service with persistent storage at /data, writable by UID 1000. Route HTTPS and WebSocket upgrades to the same process. Disable sleeping and automatic replica scaling. Use /api/health for readiness. The Docker image includes the local model by default. Its entrypoint assigns /data to the node user and drops privileges. For hosted AI, build with --build-arg BUNDLE_MODEL=no. The Railway configuration selects the Dockerfile and health path. Attach the volume and enable public networking in the host dashboard. Keep the service funded and active through 31 January 2027.
+Run one Docker service with persistent storage at /data, writable by UID 1000. Route HTTPS and WebSocket upgrades to the same process. Disable automatic replica scaling on the primary. For uninterrupted simulation the host must support always-on compute. Railway Free may sleep after idle periods and pauses service if usage exceeds the allowance. On wake the server reconstructs missed simulated deliveries from the last durable timestamp. This restores match continuity but cannot provide uninterrupted wall-clock availability. Use /api/health for readiness. The Docker image includes the local model by default. Its entrypoint assigns /data to the node user and drops privileges. For hosted AI, build with --build-arg BUNDLE_MODEL=no. The Railway configuration selects the Dockerfile and health path. Attach the volume and enable public networking in the host dashboard. Keep the service funded and active through 31 January 2027.
 
 ```sh
 docker build -t krikbuzz-live .

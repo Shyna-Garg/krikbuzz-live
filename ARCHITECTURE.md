@@ -2,7 +2,7 @@
 
 ## From timer to phone
 
-One primary Node process owns the simulator, HTTP routes and WebSocket hub. SQLite runs in WAL mode on a persistent volume. On boot the process loads the highest stored sequence and resumes from its complete score snapshot. On a fresh database it creates sample history. It does not invent deliveries for downtime.
+One primary Node process owns the simulator, HTTP routes and WebSocket hub. SQLite runs in WAL mode on a persistent volume. On boot the process loads the highest stored sequence and resumes from its complete score snapshot. On a fresh database it creates sample history. On restart it simulates elapsed 2.7-second slots in transactions of up to 512 records. These reconstructed deliveries use factual template commentary and never trigger stale push notifications. A compact, versioned array stores each snapshot. Readers accept both formats and expose the same named JSON fields.
 
 Each tick reduces the previous state and a random event into a new snapshot. A wide or no-ball adds one extra and leaves the legal count unchanged. A wicket consumes a legal ball. Odd batter runs change strike and six legal balls swap ends. Run rate is total runs times six divided by legal deliveries, rounded only for display. The simplified simulator excludes byes, run-outs, free hits and runs off a no-ball.
 
@@ -31,7 +31,7 @@ An optional second Node process runs gateway.js. It subscribes before accepting 
 
 ## Local inference and notifications
 
-The default container loads a quantized Qwen model in a worker thread. The worker serializes inference, constrains generation with a grammar and discards expired work. At most eight callers wait for local results. A timeout falls back to immediate commentary or the local question parser. Moderation combines explicit abuse checks with an offensive-language classifier. It can misclassify banter or miss abuse, especially in unfamiliar languages. Setting AI_KEY selects the remote provider instead.
+The default container loads a quantized SmolLM2 model in a worker thread. The worker serializes inference, constrains generation with a grammar and discards expired work. At most eight callers wait for local results. A timeout falls back to immediate commentary or the local question parser. Moderation combines explicit abuse checks with an offensive-language classifier. It can misclassify banter or miss abuse, especially in unfamiliar languages. Setting AI_KEY selects the remote provider instead.
 
 Wickets enqueue Web Push after the ball broadcast. The application accepts HTTPS subscription endpoints from known browser push services, stores device keys privately, sends short-lived notifications in batches of ten and removes expired endpoints. Browser permission, OS policy and provider delivery are outside the match server.
 
@@ -39,7 +39,7 @@ Wickets enqueue Web Push after the ball broadcast. The application accepts HTTPS
 
 The model has no database tools. The server computes the top scorer, wickets, boundaries, target and rate from the current innings. It sends facts and an untrusted question to a classifier. Only a recognized intent can select a server-rendered fact. Exact local questions take precedence. Unknown requests get a refusal. Misclassification can still return an irrelevant fact. A tied top score uses the first batter encountered.
 
-Every ball immediately carries a deterministic line. A separate model call selects from full lines derived exclusively from that delivery. Only exact allowed text can replace the provisional line. The update is persisted by sequence and broadcast separately. The innings recap uses the same restriction with three computed highlights. This limits creative variation. A provider failure cannot delay the next ball.
+While there are no viewers or gateways, the server reuses one model-generated line per event type with batter and bowler placeholders. With fans connected it requests a fresh line per delivery. Every ball immediately carries a deterministic line. A separate model call selects from full lines derived exclusively from that delivery. Only exact allowed text can replace the provisional line. The update is persisted by sequence and broadcast separately. The innings recap uses the same restriction with three computed highlights. This limits creative variation. A provider failure cannot delay the next ball.
 
 ## What breaks at 100,000 fans
 

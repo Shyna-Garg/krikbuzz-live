@@ -186,3 +186,15 @@ test("model choices cannot inject stats, moderation fails closed", async (t) => 
   assert.match(await answer("Which batter leads?", [b]), /4 runs/);
   assert.equal((await summary([b])).highlights.length, 3);
 });
+test("compact snapshots retain every field and support older databases", async () => {
+  const { pack, unpack } = await import("./storage.js");
+  let b;
+  for (const event of [0, 1, 2, 3, 4, 6, "wd", "nb", "W"]) {
+    b = delivery(b, event);
+    b.commentary = "A recorded line.";
+    const legacy = JSON.stringify(b);
+    assert.deepEqual(unpack(legacy), b);
+    assert.deepEqual(unpack(pack(b)), b);
+    assert.ok(pack(b).length < legacy.length * 0.6);
+  }
+});

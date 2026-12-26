@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
-const path = process.env.MODEL_PATH || "models/qwen.gguf";
+const path = process.env.MODEL_PATH || "models/smol.gguf";
 export const enabled = process.env.LOCAL_AI !== "off" && existsSync(path);
 let worker,
   serial = 0,

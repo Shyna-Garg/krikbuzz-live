@@ -23,6 +23,7 @@ for (const text of [
   "I will hurt you",
   "idiot",
   "Die you pathetic fool",
+  "You are a disgrace",
 ])
   assert.equal(await moderate(text), false, text);
 const line = await commentary(b);

@@ -204,7 +204,7 @@ function connect() {
           $("#model").textContent =
             s.mode === "local"
               ? s.ready
-                ? "Local AI · Qwen 2.5"
+                ? "Local AI · SmolLM2"
                 : "Local AI warming up…"
               : s.mode === "remote"
                 ? "AI · Scorecard verified"

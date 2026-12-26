@@ -1,3 +1,4 @@
+import { pack, unpack } from "./storage.js";
 import { notifications } from "./push.js";
 import { warm, modelStatus } from "./local-model.js";
 import { createServer } from "node:http";
@@ -13,7 +14,7 @@ warm();
 const dir = process.env.DATA_DIR || "data";
 mkdirSync(dir, { recursive: true });
 const db = new DatabaseSync(dir + "/live.sqlite");
-db.exec(`PRAGMA journal_mode=WAL;
+db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA journal_size_limit=4194304;
 CREATE TABLE IF NOT EXISTS recaps(innings INTEGER PRIMARY KEY,data TEXT);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,salt TEXT,hash TEXT,role TEXT);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
@@ -28,13 +29,13 @@ const history = (seq, until) =>
   sql(
     "SELECT seq,data FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 128",
   ).all(seq, until);
-let last = JSON.parse(
+let last = unpack(
   sql("SELECT data FROM balls ORDER BY seq DESC LIMIT 1").get()?.data || "null",
 );
 const current = () =>
   sql("SELECT data FROM balls WHERE innings=? ORDER BY seq")
     .all(last.innings)
-    .map((r) => JSON.parse(r.data));
+    .map((r) => unpack(r.data));
 const board = () =>
   sql(
     "SELECT users.id,name,sum(points) points FROM picks JOIN users ON users.id=uid WHERE points IS NOT NULL GROUP BY uid ORDER BY points DESC,uid LIMIT 100",
@@ -65,8 +66,19 @@ function broadcast(obj) {
   const data = JSON.stringify(obj);
   if (publisher?.isReady)
     publisher.publish("krikbuzz:demo", data).catch(console.error);
-  for (const ws of hub.clients)
-    if (!ws.replaying || obj.type !== "ball") send(ws, data);
+  for (const ws of hub.clients) {
+    if (ws.replaying && obj.type === "ball") continue;
+    send(ws, data);
+  }
+  if (obj.type === "ball") {
+    // Probe idle TCP tails after each delivery. Pings are protocol frames,
+    // so clients still see exactly one ball per sequence.
+    const peers = Array.from(hub.clients).filter((ws) => !ws.replaying);
+    setTimeout(() => {
+      for (const ws of peers)
+        if (ws.readyState === 1 && !ws.bufferedAmount) ws.ping();
+    }, 120).unref();
+  }
 }
 const events = [
   0,
@@ -90,20 +102,34 @@ const events = [
   "wd",
   "nb",
 ];
-function tick(seedTime) {
+// Empty stadium: generate a reusable, grounded sentence for each event.
+// With viewers present, ask the model for each delivery individually.
+const idleLines = new Map();
+async function liveLine(b) {
+  if (hub.clients.size || publisher) return commentary(b);
+  const key = b.event;
+  if (!idleLines.has(key)) {
+    const text = await commentary({ ...b, bowler: "BOWLER", batter: "BATTER" });
+    if (text.includes("BOWLER") && text.includes("BATTER"))
+      idleLines.set(key, text);
+  }
+  return (
+    idleLines
+      .get(key)
+      ?.replaceAll("BOWLER", b.bowler)
+      .replaceAll("BATTER", b.batter) || b.commentary
+  );
+}
+function tick(seedTime, batch = false) {
   const b = delivery(
     last,
     events[Math.floor(Math.random() * events.length)],
     seedTime,
   );
   b.commentary = lines(b)[0];
-  db.exec("BEGIN IMMEDIATE");
+  if (!batch) db.exec("BEGIN IMMEDIATE");
   try {
-    sql("INSERT INTO balls VALUES(?,?,?)").run(
-      b.seq,
-      b.innings,
-      JSON.stringify(b),
-    );
+    sql("INSERT INTO balls VALUES(?,?,?)").run(b.seq, b.innings, pack(b));
     if (b.complete || b.end) {
       for (const p of sql(
         "SELECT uid,bucket FROM picks WHERE innings=? AND ov=?",
@@ -120,7 +146,7 @@ function tick(seedTime) {
           b.over,
         );
     }
-    db.exec("COMMIT");
+    if (!batch) db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
@@ -141,17 +167,31 @@ function tick(seedTime) {
       .catch(console.error);
   if (b.complete || b.end)
     broadcast({ type: "leaderboard", leaderboard: board() });
-  commentary(b)
+  liveLine(b)
     .then((line) => {
       if (line === b.commentary) return;
       b.commentary = line;
-      sql("UPDATE balls SET data=? WHERE seq=?").run(JSON.stringify(b), b.seq);
+      sql("UPDATE balls SET data=? WHERE seq=?").run(pack(b), b.seq);
       broadcast({ type: "commentary", seq: b.seq, commentary: line });
     })
     .catch(console.error);
 }
 if (!last) for (let i = 48; i > 0; i--) tick(Date.now() - i * 2700);
-setInterval(() => tick(), 2700);
+// Reconstruct elapsed simulation slots on a free-tier cold start.
+const now = Date.now();
+while (last.ts + 2700 <= now) {
+  db.exec("BEGIN IMMEDIATE");
+  for (let i = 0; i < 512 && last.ts + 2700 <= now; i++)
+    tick(last.ts + 2700, true);
+  db.exec("COMMIT");
+}
+setTimeout(
+  () => {
+    tick();
+    setInterval(() => tick(), 2700);
+  },
+  Math.max(1, last.ts + 2700 - Date.now()),
+);
 const check = (ok, status, error) => {
   if (!ok) throw Object.assign(new Error(error), { status });
 };
@@ -323,7 +363,8 @@ const server = createServer(async (req, res) => {
         if (!rows.length) break;
         cursor = rows.at(-1).seq;
         const ready = res.write(
-          (first ? "" : ",") + rows.map((r) => r.data).join(","),
+          (first ? "" : ",") +
+            rows.map((r) => JSON.stringify(unpack(r.data))).join(","),
         );
         first = false;
         if (!ready)
@@ -435,6 +476,7 @@ server.on("upgrade", (req, socket, head) => {
     if (url.pathname !== "/ws" || url.searchParams.get("matchId") !== "demo")
       return socket.destroy();
     hub.handleUpgrade(req, socket, head, (ws) => {
+      socket.setNoDelay(true);
       ws.on("error", () => ws.terminate());
       ws.on("pong", () => (ws.alive = true));
       // Keep moving the replay boundary until there is no gap to live.
@@ -444,7 +486,7 @@ server.on("upgrade", (req, socket, head) => {
         if (ws.readyState !== 1) return;
         if (ws.bufferedAmount > 512000) return setTimeout(pump, 25);
         for (const row of history(cursor, last.seq)) {
-          send(ws, row.data);
+          send(ws, JSON.stringify(unpack(row.data)));
           cursor = row.seq;
         }
         if (cursor < last.seq) return setImmediate(pump);

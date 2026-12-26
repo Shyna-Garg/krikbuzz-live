@@ -46,7 +46,7 @@ export async function moderate(text) {
         ({ 0: "o", 1: "i", 3: "e", 4: "a", "@": "a", $: "s", "!": "i" })[c],
     );
   if (
-    /fuck|shit|bitch|asshole|idiot|moron|stupid|loser|bastard|chutiya|madarchod|kill yourself|kys|dumbass|trash human|(?:kill|hurt|murder|beat up|stab) (?:you|him|her|them)|go die|worthless scum/i.test(
+    /fuck|shit|bitch|asshole|idiot|moron|stupid|loser|bastard|chutiya|madarchod|kill yourself|kys|dumbass|trash human|(?:kill|hurt|murder|beat up|stab) (?:you|him|her|them)|go die|die you|pathetic fool|worthless scum/i.test(
       clean.replace(/[^a-z ]/g, ""),
     )
   )
