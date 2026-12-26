@@ -1,5 +1,6 @@
 # Krikbuzz Live
 
+[Open the live match centre](https://krikbuzz-live-production-715b4735.up.railway.app/)
 Follow a simulated India vs Australia T20, predict the next over, chat, and ask about the current innings. The demo starts with 48 synthetic deliveries and continues every 2.7 seconds. Names and results are fictional match data.
 
 ## Run locally
