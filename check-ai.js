@@ -1,7 +1,15 @@
-import { modelStatus } from "./local-model.js";
+import { modelStatus, warm, enabled } from "./local-model.js";
 import { moderate, commentary, answer, summary } from "./ai.js";
 import { delivery } from "./cricket.js";
 import assert from "node:assert/strict";
+assert.ok(
+  enabled && !process.env.AI_KEY,
+  "Run npm run model and unset AI_KEY for the local model test.",
+);
+warm();
+for (let n = 0; n < 300 && !modelStatus().ready; n++)
+  await new Promise((resolve) => setTimeout(resolve, 100));
+assert.ok(modelStatus().ready, "Local model startup exceeded 30 seconds");
 const b = delivery(null, 6);
 for (const text of [
   "Go India!",
