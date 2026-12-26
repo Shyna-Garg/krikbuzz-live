@@ -69,13 +69,12 @@ function broadcast(obj) {
   let slot = 0;
   for (const ws of hub.clients) {
     if (ws.replaying && obj.type === "ball") continue;
-    // Spread a burst over at most 48 ms without allowing a later event to overtake a ball.
+    // Spread a burst over at most 100 ms without allowing a later event to overtake a ball.
     if (ws.queue) {
       ws.queue.push(data);
       continue;
     }
-    const delay =
-      obj.type === "ball" ? Math.min(48, Math.floor(slot++ / 3) * 3) : 0;
+    const delay = obj.type === "ball" ? Math.min(100, slot++ * 2) : 0;
     if (!delay) {
       send(ws, data);
       continue;
@@ -88,13 +87,22 @@ function broadcast(obj) {
     }, delay).unref();
   }
   if (obj.type === "ball") {
-    // Probe idle TCP tails after each delivery. Pings are protocol frames,
-    // so clients still see exactly one ball per sequence.
+    // Acknowledge the ordered stream with standard control frames.
+    // Only retry when a pong for this delivery is still outstanding.
+    const tag = String(obj.seq);
     const peers = Array.from(hub.clients).filter((ws) => !ws.replaying);
-    setTimeout(() => {
-      for (const ws of peers)
-        if (ws.readyState === 1 && !ws.bufferedAmount) ws.ping();
-    }, 120).unref();
+    for (const ws of peers) ws.pendingTag = tag;
+    for (const ms of [140, 320, 420, 520]) {
+      setTimeout(() => {
+        for (const ws of peers)
+          if (
+            ws.readyState === 1 &&
+            ws.pendingTag === tag &&
+            !ws.bufferedAmount
+          )
+            ws.ping(tag);
+      }, ms).unref();
+    }
   }
 }
 const events = [
@@ -496,7 +504,10 @@ server.on("upgrade", (req, socket, head) => {
     hub.handleUpgrade(req, socket, head, (ws) => {
       socket.setNoDelay(true);
       ws.on("error", () => ws.terminate());
-      ws.on("pong", () => (ws.alive = true));
+      ws.on("pong", (payload) => {
+        ws.alive = true;
+        if (payload.toString() === ws.pendingTag) ws.pendingTag = null;
+      });
       // Keep moving the replay boundary until there is no gap to live.
       ws.replaying = true;
       let cursor = seq;

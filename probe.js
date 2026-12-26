@@ -66,6 +66,13 @@ console.log(
   "live deliveries, maximum ms by ball",
   max.map(Math.round),
 );
+const ordered = results.flat().sort((a, b) => a - b);
+console.log(
+  "p99 ms",
+  Math.round(ordered[Math.ceil(ordered.length * 0.99) - 1]),
+  "late messages",
+  ordered.filter((x) => x >= 1000).length,
+);
 const after = await calibrate();
 const uncertainty =
   Math.max(sync.rtt, after.rtt) / 2 + Math.abs(after.offset - sync.offset);
