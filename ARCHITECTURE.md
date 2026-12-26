@@ -1,5 +1,46 @@
 # How Krikbuzz Live works
 
+## System diagram
+
+```mermaid
+flowchart TD
+    Fan[Mobile browser] <-->|HTTP and WebSocket| Primary[Node API and primary hub]
+    Timer[2.7 second simulator] --> Primary
+    Primary <-->|Commit and replay| DB[(SQLite on persistent volume)]
+    Primary <-->|Bounded inference requests| Model[SmolLM2 worker]
+    Primary -->|Wicket| Push[Web Push service]
+    Push --> SW[Browser service worker]
+    SW --> Fan
+    Primary -.->|Optional publish| Redis[(Redis Pub/Sub)]
+    Redis -.-> Gateway[Secondary WebSocket gateway]
+    Gateway -.->|HTTP proxy and gap repair| Primary
+    Fan -.->|Optional second connection path| Gateway
+```
+
+Solid paths show the primary deployment. Dashed paths show the optional two-instance configuration. The primary commits each ball before broadcasting it. Commentary runs independently and may arrive later with the same sequence number.
+
+## Data model
+
+SQLite stores a single match, `demo`. The match identifier is implicit. All innings use a monotonically increasing sequence. User references below are application-level relationships.
+
+| Table | Key | Stored data and use |
+| --- | --- | --- |
+| users | id, unique email | Display name, random salt, scrypt hash and role |
+| sessions | hash | Token digest mapped to uid and expiry time |
+| balls | seq | Innings and versioned delivery snapshot, including score, players, timestamp and commentary. Indexed by innings and sequence. |
+| picks | uid, innings, ov | One bucket per fan and over. NULL points mean pending. The leaderboard sums settled points. |
+| chat | id | Author uid, text and timestamp. The uid and time index supports the rolling limit. |
+| recaps | innings | JSON summary and three highlights |
+| push_keys | id | Server VAPID key pair retained across restarts |
+| subscriptions | endpoint | Subscriber uid and browser push subscription data |
+
+## Design trade-offs
+
+- SQLite makes a ball and its prediction settlement atomic on one volume. A single writer simplifies ordering but limits failover. Supporting simultaneous matches would require match-scoped keys, cursors and channels.
+- Complete score snapshots use more storage than raw events. They make startup and reconnect independent of a full historical recomputation.
+- The primary spreads large broadcasts over at most 100 ms to reduce simultaneous network writes. A per-socket queue preserves event order. Ping and pong frames check responsiveness. Replay uses the last applied sequence.
+- The small local model avoids paid inference and limits memory use. Constrained choices reduce numerical errors and restrict answer variety. A sleeping container can reconstruct elapsed simulation slots on wake but cannot serve live events during downtime.
+
 ## From timer to phone
 
 One primary Node process owns the simulator, HTTP routes and WebSocket hub. SQLite runs in WAL mode on a persistent volume. On boot the process loads the highest stored sequence and resumes from its complete score snapshot. On a fresh database it creates sample history. On restart it simulates elapsed 2.7-second slots in transactions of up to 512 records. These reconstructed deliveries use factual template commentary and never trigger stale push notifications. A compact, versioned array stores each snapshot. Readers accept both formats and expose the same named JSON fields.

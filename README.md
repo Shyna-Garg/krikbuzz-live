@@ -5,19 +5,70 @@ Follow a simulated India vs Australia T20, predict the next over, chat, and ask 
 
 ## Run locally
 
-Use Node.js 24 with npm. Run these commands from the project directory.
+Use Node.js 24 with npm, a POSIX shell, curl and a SHA-256 utility. Copy the tracked [.env.example](.env.example) to a private .env file. The npm start command uses exported variables and built-in defaults. Run these commands from the project directory.
 
 ```sh
 npm ci
+cp -n .env.example .env
 npm run model
 node check-ai.js
 npm test
-npm start
+node --env-file=.env server.js
 ```
 
 Open http://localhost:3000. Anyone can watch or ask a question. Create an account with a display name, email and password of at least eight characters to predict or chat. Use a test password. Email ownership is not verified. The database lives at `data/live.sqlite` by default. Node may print an experimental SQLite warning.
 
 To grant admin access, verify the account holder independently and run `node admin.js registered@example.org` from the server with the same DATA_DIR. The simulation endpoint adds one random delivery. Signup ignores any supplied role.
+
+## Reviewer access and test logins
+
+The [live demo](https://krikbuzz-live-production-715b4735.up.railway.app/) opens without a login. Try **Who is the top scorer?** and compare the answer with **Scorecard**. For predictions and chat, choose **Sign in → Create an account**. Use a fresh email address and a unique test password of at least eight characters. Sign out and sign in again with the same credentials. No email verification is required. The public service has no shared admin login.
+
+For reproducible fan and admin logins on a **fresh local database**, start the server on 127.0.0.1 with the environment example below. Run this in a second terminal from the project root. It creates two local accounts, prints a random test password for this run, then promotes only the local reviewer account.
+
+```sh
+demo_password=$(node -p "require('node:crypto').randomBytes(16).toString('hex')")
+for role in fan reviewer; do
+  curl --fail --silent --show-error -o /dev/null \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$role@example.test\",\"password\":\"$demo_password\",\"name\":\"$role\"}" \
+    http://127.0.0.1:3000/api/auth/signup || exit 1
+done
+node --env-file=.env admin.js reviewer@example.test
+printf 'Local test password for both accounts: %s\n' "$demo_password"
+```
+
+| Login | Expected access |
+| --- | --- |
+| fan@example.test | Predict and chat. POST to simulate returns 403. |
+| reviewer@example.test | Same features plus POST to simulate, which adds one ball. |
+
+Use the generated password with the sign-in form or POST /api/auth/login. The automated tests create isolated users in temporary databases and require no manual setup.
+
+## Feature status
+
+| Requirement | Status and how to check |
+| --- | --- |
+| M1 · Identity and roles | Signup, login, bearer tokens, logout and server-side fan/admin checks are covered by API tests, except logout which is available from the UI. |
+| M2 · Live scoring | The demo stores each delivery. Compare the scorecard with the balls route. Wides and no-balls add runs without advancing legal balls. |
+| M3 · Delivery and replay | Run `node probe.js https://krikbuzz-live-production-715b4735.up.railway.app 20` for 50 clients and 1,000 live messages. The probe checks sequence order and clock uncertainty. Public latency varies and some runs exceed the conservative one-second bound. |
+| M4 · Predictions | Pick a bucket before the next over. Duplicate and late picks are rejected. Settlement awards 10, 3 or 0 points and updates the leaderboard. |
+| M5 · Chat | Tests cover abuse rejection (422) and the five-message limit per ten seconds (429). Model moderation can make classification errors. |
+| M6 · AI | Live commentary updates asynchronously. Questions use recorded statistics. Try an unsupported prediction to see a refusal. |
+| M7 · Client | Responsive layout, keyboard controls, live regions, loading, empty and reconnect states are implemented. No formal accessibility certification. |
+| G1 · Redis | Two gateways tested locally. The public deployment uses one primary. |
+| G2 · Recap | Each completed live innings produces a summary and three computed highlights. |
+| Bonus | Offline scorecard, voice input and opt-in Web Push are implemented. Device and browser coverage is incomplete. |
+
+## AI usage log
+
+| Date | Tool | Use and verification |
+| --- | --- | --- |
+| 26 Dec 2026 | OpenAI Codex | Generated and edited the application, tests, deployment configuration and documentation. Assisted with deployment, debugging and public WebSocket probes. The repository contains the implementation and test history. |
+| 26 Dec 2026 | Qwen2.5 0.5B Instruct | Initial local inference experiments for commentary, moderation, Q&A and summaries. Replaced to reduce memory use on the free host. |
+| 26 Dec 2026 | SmolLM2 135M Instruct | Current local model. Tested using `node check-ai.js` against benign and abusive chat, a known score, an unsupported question, commentary and a recap. |
+
+The model selects from delivery-specific lines and classifies questions. The server computes every displayed statistic. When there are no viewers or gateways, the server reuses generated wording per event type. Initial and recovered history uses templates. See [grounding and trade-offs](ARCHITECTURE.md) for the failure modes.
 
 ## AI configuration
 
@@ -57,7 +108,7 @@ All match routes use the ID `demo`. POST bodies are JSON. Protected requests req
 | Route | Behaviour |
 | --- | --- |
 | GET /api/health | Returns status ok |
-| POST /api/auth/signup, /api/auth/login | Accept email and password, plus name on signup. Return token and user |
+| POST /api/auth/signup, POST /api/auth/login | Accept email and password, plus name on signup. Return token and user |
 | GET /api/matches | matches array with the latest delivery and score |
 | GET /api/matches/demo/balls?since=42 | balls array, strictly after the supplied sequence |
 | WS /ws?matchId=demo&since=42 | Ordered ball events plus chat, commentary, summary and leaderboard events |
