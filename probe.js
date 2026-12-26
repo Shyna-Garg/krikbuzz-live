@@ -3,13 +3,31 @@ async function cursor() {
   return (await (await fetch(new URL("/api/matches", url))).json()).matches[0]
     .seq;
 }
+const count = Number(process.argv[3] || 5);
+const clock = () => performance.timeOrigin + performance.now();
+async function calibrate() {
+  let best = { rtt: Infinity };
+  for (let i = 0; i < 6; i++) {
+    const t = clock();
+    const { now } = await (await fetch(new URL("/api/time", url))).json();
+    const end = clock();
+    if (end - t < best.rtt)
+      best = { rtt: end - t, offset: now - (end + t) / 2 };
+  }
+  console.log("Clock offset and minimum round trip in ms", best);
+  return best;
+}
+const sync = await calibrate();
 const seq = await cursor();
 const endpoint = new URL("/ws?matchId=demo&since=" + seq, url);
 endpoint.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-const timeout = setTimeout(() => {
-  console.error("Timeout");
-  process.exit(1);
-}, 45000);
+const timeout = setTimeout(
+  () => {
+    console.error("Timeout");
+    process.exit(1);
+  },
+  45000 + count * 3000,
+);
 const start = Date.now();
 let barrier = Infinity;
 const sockets = Array.from({ length: 50 }, () => {
@@ -27,8 +45,8 @@ const sockets = Array.from({ length: 50 }, () => {
       if (b.seq !== ++last) throw Error("Sequence gap");
       // Check replay continuity too, but measure only balls produced after all connections opened.
       if (b.seq <= barrier) return;
-      samples.push(Date.now() - b.ts);
-      if (samples.length === 5) {
+      samples.push(clock() + sync.offset - b.ts);
+      if (samples.length === count) {
         socket.close();
         resolve(samples);
       }
@@ -43,6 +61,21 @@ console.log("Replay verified from", seq, "through", barrier);
 const results = await Promise.all(sockets.map((x) => x.done));
 clearTimeout(timeout);
 const max = results[0].map((_, i) => Math.max(...results.map((r) => r[i])));
-console.log("250 live deliveries, maximum ms by ball", max);
-if (Math.max(...max) >= 1000 || Math.min(...results.flat()) < 0)
+console.log(
+  count * 50,
+  "live deliveries, maximum ms by ball",
+  max.map(Math.round),
+);
+const after = await calibrate();
+const uncertainty =
+  Math.max(sync.rtt, after.rtt) / 2 + Math.abs(after.offset - sync.offset);
+console.log(
+  "Max estimate plus clock uncertainty",
+  Math.ceil(Math.max(...max) + uncertainty),
+);
+
+if (
+  Math.max(...max) + uncertainty >= 1000 ||
+  Math.min(...results.flat()) < -uncertainty
+)
   process.exitCode = 1;

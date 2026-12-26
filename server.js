@@ -66,9 +66,26 @@ function broadcast(obj) {
   const data = JSON.stringify(obj);
   if (publisher?.isReady)
     publisher.publish("krikbuzz:demo", data).catch(console.error);
+  let slot = 0;
   for (const ws of hub.clients) {
     if (ws.replaying && obj.type === "ball") continue;
-    send(ws, data);
+    // Spread a burst over at most 48 ms without allowing a later event to overtake a ball.
+    if (ws.queue) {
+      ws.queue.push(data);
+      continue;
+    }
+    const delay =
+      obj.type === "ball" ? Math.min(48, Math.floor(slot++ / 3) * 3) : 0;
+    if (!delay) {
+      send(ws, data);
+      continue;
+    }
+    ws.queue = [data];
+    setTimeout(() => {
+      const messages = ws.queue;
+      ws.queue = null;
+      for (const payload of messages) send(ws, payload);
+    }, delay).unref();
   }
   if (obj.type === "ball") {
     // Probe idle TCP tails after each delivery. Pings are protocol frames,
@@ -299,6 +316,7 @@ const server = createServer(async (req, res) => {
     }
     if (get && path === "/api/ai/status") return json(modelStatus());
     if (get && path === "/api/push/key") return json({ key: push.publicKey });
+    if (get && path === "/api/time") return json({ now: Date.now() });
     if (get && path === "/api/health") return json({ status: "ok" });
     if (get && path === "/api/matches")
       return json({
