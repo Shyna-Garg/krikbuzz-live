@@ -1,3 +1,5 @@
+import { notifications } from "./push.js";
+import { warm, modelStatus } from "./local-model.js";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -7,6 +9,7 @@ import { WebSocketServer } from "ws";
 import { delivery, points, buckets, stats } from "./cricket.js";
 import { answer, moderate, lines, commentary, summary } from "./ai.js";
 
+warm();
 const dir = process.env.DATA_DIR || "data";
 mkdirSync(dir, { recursive: true });
 const db = new DatabaseSync(dir + "/live.sqlite");
@@ -19,6 +22,7 @@ CREATE INDEX IF NOT EXISTS by_innings ON balls(innings,seq);
 CREATE TABLE IF NOT EXISTS picks(uid INTEGER,innings INTEGER,ov INTEGER,bucket TEXT,points INTEGER,PRIMARY KEY(uid,innings,ov));
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INTEGER,text TEXT,ts INTEGER);
 CREATE INDEX IF NOT EXISTS by_user ON chat(uid,ts);`);
+const push = notifications(db);
 const sql = (s) => db.prepare(s);
 const history = (seq, until) =>
   sql(
@@ -47,8 +51,20 @@ function send(ws, data) {
   if (ws.bufferedAmount > 8e6) return ws.close(1013);
   ws.send(data);
 }
+let publisher;
+if (process.env.REDIS_URL) {
+  const { createClient } = await import("redis");
+  publisher = createClient({
+    url: process.env.REDIS_URL,
+    disableOfflineQueue: true,
+  });
+  publisher.on("error", (e) => console.error(e.message));
+  publisher.connect().catch(console.error);
+}
 function broadcast(obj) {
   const data = JSON.stringify(obj);
+  if (publisher?.isReady)
+    publisher.publish("krikbuzz:demo", data).catch(console.error);
   for (const ws of hub.clients)
     if (!ws.replaying || obj.type !== "ball") send(ws, data);
 }
@@ -112,6 +128,7 @@ function tick(seedTime) {
   last = b;
   if (seedTime) return;
   broadcast(b);
+  if (b.wicket) setImmediate(() => push.wicket(b).catch(console.error));
   if (b.end)
     summary(current())
       .then((recap) => {
@@ -240,6 +257,8 @@ const server = createServer(async (req, res) => {
       );
       return res.end(readFileSync("public/" + file));
     }
+    if (get && path === "/api/ai/status") return json(modelStatus());
+    if (get && path === "/api/push/key") return json({ key: push.publicKey });
     if (get && path === "/api/health") return json({ status: "ok" });
     if (get && path === "/api/matches")
       return json({
@@ -292,7 +311,10 @@ const server = createServer(async (req, res) => {
     check(action, 404, "Match not found.");
     if (get && action === "balls") {
       let cursor = since(url);
-      const until = last.seq;
+      const until =
+        url.searchParams.get("limit") === "128"
+          ? Math.min(last.seq, cursor + 128)
+          : last.seq;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.write('{"balls":[');
       let first = true;
@@ -332,6 +354,14 @@ const server = createServer(async (req, res) => {
       return json({ answer: await answer(body.question, current()) });
     }
     check(user, 401, "Sign in to participate.");
+    if (action === "push") {
+      check(
+        push.save(user.id, body.subscription, body.remove === true),
+        400,
+        "Invalid subscription or device limit reached.",
+      );
+      return json({ ok: true });
+    }
     if (action === "simulate") {
       check(user.role === "admin", 403, "Admin only.");
       tick();

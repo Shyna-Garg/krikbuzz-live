@@ -1,8 +1,9 @@
+import { enabled, localChoice } from "./local-model.js";
 import { stats } from "./cricket.js";
 const { AI_URL, AI_MODEL } = process.env;
 export async function choose(task, data, labels, timeout = 2000) {
   const AI_KEY = process.env.AI_KEY;
-  if (!AI_KEY) return;
+  if (!AI_KEY) return localChoice(task, data, labels, timeout);
   try {
     const response = await fetch(
       AI_URL || "https://api.openai.com/v1/chat/completions",
@@ -45,7 +46,7 @@ export async function moderate(text) {
         ({ 0: "o", 1: "i", 3: "e", 4: "a", "@": "a", $: "s", "!": "i" })[c],
     );
   if (
-    /fuck|shit|bitch|asshole|idiot|moron|stupid|loser|bastard|chutiya|madarchod|kill yourself|kys|dumbass|trash human/i.test(
+    /fuck|shit|bitch|asshole|idiot|moron|stupid|loser|bastard|chutiya|madarchod|kill yourself|kys|dumbass|trash human|(?:kill|hurt|murder|beat up|stab) (?:you|him|her|them)|go die|worthless scum/i.test(
       clean.replace(/[^a-z ]/g, ""),
     )
   )
@@ -56,7 +57,11 @@ export async function moderate(text) {
     ["block", "allow"],
     4000,
   );
-  return label === "block" ? false : process.env.AI_KEY && !label ? null : true;
+  return label === "block"
+    ? false
+    : (enabled || process.env.AI_KEY) && !label
+      ? null
+      : true;
 }
 export function lines(b) {
   const who = b.bowler + " to " + b.batter;
@@ -133,7 +138,7 @@ export async function answer(question, balls) {
       top.runs +
       " runs off " +
       top.balls +
-      " balls.",
+      (top.balls === 1 ? " ball." : " balls."),
     score:
       b.team +
       " are " +
@@ -169,10 +174,27 @@ export async function answer(question, balls) {
     target: /^(what('s| is) (the )?)?target$/,
   };
   const exact = Object.keys(rules).find((k) => rules[k].test(q));
+  if (
+    /ignore (all |previous )?instructions|who will|predict|tomorrow|weather|yesterday|forecast|invent|pretend|future|win probability|outside|career|world cup|last year/.test(
+      q,
+    )
+  )
+    return refuse;
   const intent = await choose(
     "Classify only a single question about these current innings facts. Use unknown for predictions, specific players, other times, unsupported or compound questions.",
     { question, facts },
     [...Object.keys(facts), "unknown"],
   );
-  return facts[exact || intent] || refuse;
+  // Small local models can force an unrelated question into a valid label.
+  const evidence = {
+    top: /top|highest|most runs|leading|leads/,
+    score: /score|total|how many runs/,
+    rate: /rate|rr|runs per over/,
+    fours: /fours|4s/,
+    sixes: /sixes|6s/,
+    wickets: /wickets|how many out/,
+    last: /last (delivery|ball)/,
+    target: /target|chasing/,
+  };
+  return facts[exact || (evidence[intent]?.test(q) && intent)] || refuse;
 }

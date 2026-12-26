@@ -400,3 +400,16 @@ dialog::backdrop {
     overflow: auto;
   }
 }
+#result {
+  background: #eff8db;
+  color: #1d5136;
+  padding: 10px;
+  border-radius: 10px;
+  margin-bottom: 0;
+  font-weight: 600;
+  font-size: 14px;
+}
+#model {
+  color: #16714a;
+  font-weight: 600;
+}

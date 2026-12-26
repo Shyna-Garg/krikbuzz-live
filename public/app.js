@@ -126,7 +126,33 @@ function render() {
   $("#pickInfo").textContent = pick
     ? "Locked in · " + pick.bucket + " runs"
     : "Exact bucket +10 pts · Adjacent +3 pts";
-  localStorage.score = JSON.stringify(balls);
+  const previous = balls.findLast(
+    (x) =>
+      (x.complete || x.end) &&
+      picks.some((p) => p.innings === x.innings && p.ov === x.over),
+  );
+  const result = $("#result");
+  result.hidden = !previous;
+  if (previous) {
+    const selected = picks.find(
+      (p) => p.innings === previous.innings && p.ov === previous.over,
+    );
+    const actual = previous.overRuns <= 5 ? 0 : previous.overRuns <= 10 ? 1 : 2;
+    const earned = [10, 3, 0][
+      Math.abs(["0-5", "6-10", "11+"].indexOf(selected.bucket) - actual)
+    ];
+    result.textContent =
+      "Over " +
+      previous.over +
+      " · " +
+      previous.overRuns +
+      " runs · You earned " +
+      earned +
+      " pts";
+  }
+  try {
+    localStorage.score = JSON.stringify(balls);
+  } catch {}
 }
 function recap(r) {
   if (!r) return;
@@ -171,6 +197,23 @@ function connect() {
   ));
   ws.onopen = () => {
     status("● LIVE", true);
+    function showModel() {
+      if (socket !== ws || ws.readyState !== 1) return;
+      request("/api/ai/status")
+        .then((s) => {
+          $("#model").textContent =
+            s.mode === "local"
+              ? s.ready
+                ? "Local AI · Qwen 2.5"
+                : "Local AI warming up…"
+              : s.mode === "remote"
+                ? "AI · Scorecard verified"
+                : "Scorecard lookup";
+          if (s.mode === "local" && !s.ready) setTimeout(showModel, 5000);
+        })
+        .catch(() => {});
+    }
+    showModel();
     request("/api/state")
       .then((s) => {
         if (socket !== ws) return;
@@ -195,7 +238,10 @@ function connect() {
       const prev = balls.at(-1);
       if (prev && m.seq <= prev.seq) return;
       if (prev && m.seq !== prev.seq + 1) return ws.close();
-      if (m.innings !== prev?.innings) balls = [];
+      if (m.innings !== prev?.innings) {
+        balls = [];
+        picks = picks.filter((p) => p.innings >= m.innings);
+      }
       balls.push(m);
       render();
       if (
@@ -205,7 +251,8 @@ function connect() {
       ) {
         notice("Wicket! " + m.batter + " is out.");
         try {
-          new Notification("Wicket! " + m.batter + " is out.");
+          if (localStorage.push !== "yes")
+            new Notification("Wicket! " + m.batter + " is out.");
         } catch {}
       }
     }
@@ -227,7 +274,7 @@ function connect() {
   };
   ws.onclose = () => {
     if (socket === ws) {
-      status("Reconnecting…");
+      status(navigator.onLine ? "Reconnecting…" : "Offline · saved score");
       retry = setTimeout(connect, 1200);
     }
   };
@@ -347,17 +394,46 @@ function alertLabel() {
 }
 alertLabel();
 $("#alerts").onclick = async () => {
-  localStorage.alerts = localStorage.alerts === "yes" ? "no" : "yes";
-  if (
-    localStorage.alerts === "yes" &&
-    window.Notification &&
-    Notification.permission === "default"
-  )
-    await Notification.requestPermission();
+  const on = localStorage.alerts !== "yes";
+  if (on && !user) return $("dialog").showModal();
+  try {
+    if (on && window.Notification && Notification.permission === "default")
+      await Notification.requestPermission();
+    if (
+      "serviceWorker" in navigator &&
+      window.PushManager &&
+      Notification.permission === "granted"
+    ) {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (on) {
+        const { key } = await request("/api/push/key");
+        sub ||= await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        await request(api + "push", { subscription: sub });
+        localStorage.push = "yes";
+      } else if (sub) {
+        if (user)
+          await request(api + "push", {
+            subscription: sub,
+            remove: true,
+          }).catch(() => {});
+        await sub.unsubscribe();
+        delete localStorage.push;
+      }
+    }
+  } catch {
+    delete localStorage.push;
+  }
+  localStorage.alerts = on ? "yes" : "no";
   alertLabel();
   notice(
-    localStorage.alerts === "yes"
-      ? "Wicket alerts on while this page is open."
+    on
+      ? localStorage.push === "yes"
+        ? "Background wicket alerts enabled."
+        : "Wicket alerts on while this page is open."
       : "Alerts off.",
   );
 };

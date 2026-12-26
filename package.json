@@ -4,19 +4,25 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test",
-    "start": "node server.js"
+    "test": "LOCAL_AI=off node --test",
+    "start": "node server.js",
+    "gateway": "node gateway.js",
+    "model": "sh model.sh"
   },
   "keywords": [],
   "author": "",
   "type": "module",
   "dependencies": {
+    "node-llama-cpp": "^3.22.5",
+    "redis": "^6.4.0",
+    "web-push": "^4.0.0",
     "ws": "^8.23.4"
   },
   "engines": {
     "node": ">=24"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "redis-memory-server": "^0.18.2"
   }
 }
