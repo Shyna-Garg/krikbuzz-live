@@ -2,7 +2,7 @@
 
 ## From timer to phone
 
-A single Node process owns the simulator, HTTP routes and WebSocket hub. SQLite runs in WAL mode on a persistent volume. On boot the process loads the highest stored sequence and resumes from its complete score snapshot. On a fresh database it creates sample history. It does not invent deliveries for downtime.
+One primary Node process owns the simulator, HTTP routes and WebSocket hub. SQLite runs in WAL mode on a persistent volume. On boot the process loads the highest stored sequence and resumes from its complete score snapshot. On a fresh database it creates sample history. It does not invent deliveries for downtime.
 
 Each tick reduces the previous state and a random event into a new snapshot. A wide or no-ball adds one extra and leaves the legal count unchanged. A wicket consumes a legal ball. Odd batter runs change strike and six legal balls swap ends. Run rate is total runs times six divided by legal deliveries, rounded only for display. The simplified simulator excludes byes, run-outs, free hits and runs off a no-ball.
 
@@ -25,6 +25,16 @@ Only the next over accepts picks. A unique key on user, innings and over prevent
 
 Chat checks the last ten seconds of accepted messages before moderation and again immediately before insertion. There is no await between the second check and the insert. The sixth accepted attempt in the window gets 429. Blocked content gets 422.
 
+## Redis fan-out
+
+An optional second Node process runs gateway.js. It subscribes before accepting sockets, proxies ordinary HTTP to the primary and fetches missed deliveries in pages of 128. A busy socket skips ball broadcasts until its cursor reaches the observed high-water mark. If Redis misses a publication, a gap in the next sequence triggers HTTP repair. A three-second poll covers idle gaps. The primary continues serving its clients during a Redis outage. The secondary can exceed the latency target during recovery. Ephemeral chat and ranking events refresh on reconnect.
+
+## Local inference and notifications
+
+The default container loads a quantized Qwen model in a worker thread. The worker serializes inference, constrains generation with a grammar and discards expired work. At most eight callers wait for local results. A timeout falls back to immediate commentary or the local question parser. Moderation combines explicit abuse checks with an offensive-language classifier. It can misclassify banter or miss abuse, especially in unfamiliar languages. Setting AI_KEY selects the remote provider instead.
+
+Wickets enqueue Web Push after the ball broadcast. The application accepts HTTPS subscription endpoints from known browser push services, stores device keys privately, sends short-lived notifications in batches of ten and removes expired endpoints. Browser permission, OS policy and provider delivery are outside the match server.
+
 ## Why generated numbers cannot reach the scorecard
 
 The model has no database tools. The server computes the top scorer, wickets, boundaries, target and rate from the current innings. It sends facts and an untrusted question to a classifier. Only a recognized intent can select a server-rendered fact. Exact local questions take precedence. Unknown requests get a refusal. Misclassification can still return an irrelevant fact. A tied top score uses the first batter encountered.
@@ -35,8 +45,8 @@ Every ball immediately carries a deterministic line. A separate model call selec
 
 Socket descriptors, per-connection buffers and one process's broadcast loop are the first risks. A 500-byte event times 100,000 is roughly 50 MB per tick before TLS and framing. Synchronized reconnects also compete with writes. SQLite, the single host and the local timer are deliberate demo constraints.
 
-For a larger deployment, elect one fenced simulator per match, use Postgres with a unique match and sequence key plus a transactional outbox, and publish committed records through Redis to multiple WebSocket gateways. Subscribe before replay, buffer live events, replay through a captured watermark, then drain in order with deduplication. Repair Redis gaps from durable history. Move chat quotas into atomic shared counters, isolate model calls behind bounded queues and add gateway limits for auth, questions and history. Measure tail latency, event-loop lag, buffered bytes and replay depth. This repository runs one instance and does not include Redis.
+For a larger deployment, elect one fenced simulator per match, use Postgres with a unique match and sequence key plus a transactional outbox, and publish committed records through Redis to multiple WebSocket gateways. Subscribe before replay, buffer live events, replay through a captured watermark, then drain in order with deduplication. Repair Redis gaps from durable history. Move chat quotas into atomic shared counters, isolate model calls behind bounded queues and add gateway limits for auth, questions and history. Measure tail latency, event-loop lag, buffered bytes and replay depth. The included Redis gateway distributes socket load. The simulator and database remain single points of failure.
 
 ## Verification
 
-Run npm test for scoring boundaries, extras, innings rollover, signup, login, role checks, chat moderation and limits, predictions, HTTP history, 50 simultaneous WebSocket clients, reconnect and mocked model responses. Tests start a separate loopback server on a random port. The deployment probe measures server timestamp to client receipt, which includes clock skew. A local test cannot establish public latency or uptime.
+Run node check-ai.js with the downloaded model for live inference checks. Run npm test for two-gateway Redis fan-out, push endpoint validation, scoring boundaries, extras, innings rollover, signup, login, role checks, chat moderation and limits, predictions, HTTP history, 50 simultaneous WebSocket clients, reconnect and mocked model responses. Tests start a separate loopback server on a random port. The deployment probe measures server timestamp to client receipt, which includes clock skew. A local test cannot establish public latency or uptime.

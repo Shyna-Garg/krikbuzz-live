@@ -8,6 +8,8 @@ Use Node.js 24 with npm. Run these commands from the project directory.
 
 ```sh
 npm ci
+npm run model
+node check-ai.js
 npm test
 npm start
 ```
@@ -18,30 +20,34 @@ To grant admin access, verify the account holder independently and run `node adm
 
 ## AI configuration
 
-Set these in the hosting service's secret manager or local process environment before startup.
+The model script downloads [Qwen2.5 0.5B Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) and verifies a pinned SHA-256 digest. Allow about 491 MB for the weights. The model runs locally in a worker thread with constrained decoding. No provider key is necessary. Check /api/ai/status for local readiness and the completed inference count. Run node check-ai.js separately to exercise real model outputs. The test suite uses a temporary Redis instance. Installing dev dependencies may require a C compiler and make.
+
+Optional overrides go in the service secret manager or process environment.
 
 | Variable | Purpose |
 | --- | --- |
+| LOCAL_AI | Set to off to disable local inference |
+| MODEL_PATH | Defaults to models/qwen.gguf |
 | AI_KEY | Server-only API key for an OpenAI-compatible chat completions provider |
 | AI_URL | Full chat completions endpoint, default https://api.openai.com/v1/chat/completions |
 | AI_MODEL | Provider model ID, default gpt-4o-mini |
 | DATA_DIR | Writable persistent directory, default data |
 | PORT, HOST | Defaults are 3000 and 0.0.0.0 |
 
-With a key, live deliveries trigger a constrained commentary request. Questions use intent classification and chat uses moderation. The provider receives ball facts, question text or chat content. Without a key, the app uses fixed commentary, a limited English question parser and a basic abuse filter. This mode cannot provide semantic moderation. With a key configured, moderation outages return 503. Commentary and questions can fall back to local results. The initial historical seed uses templates.
+With a key, live deliveries trigger a constrained commentary request. Questions use intent classification and chat uses moderation. The provider receives ball facts, question text or chat content. Without a key or local weights, the app uses fixed commentary, a limited English question parser and a basic abuse filter. This mode cannot provide semantic moderation. With either model configured, moderation outages return 503. Commentary and questions can fall back to local results. The initial historical seed uses templates.
 
-At one request per delivery, budget for about 32,000 commentary requests per day plus chat, recaps and questions. Configure spend controls before making it public.
+For hosted AI only, at one request per delivery, budget for about 32,000 commentary requests per day plus chat, recaps and questions. Configure spend controls before making it public.
 
 ## Deployment
 
-Run one always-on Docker service with persistent storage at /data, writable by UID 1000. Route HTTPS and WebSocket upgrades to the same process. Disable sleeping and automatic replica scaling. Use /api/health for readiness. The Dockerfile runs as the node user. A mounted disk may require an ownership change on the host. Keep the service funded and active through 31 January 2027.
+Run one always-on Docker service with persistent storage at /data, writable by UID 1000. Route HTTPS and WebSocket upgrades to the same process. Disable sleeping and automatic replica scaling. Use /api/health for readiness. The Docker image includes the local model by default. Its entrypoint assigns /data to the node user and drops privileges. For hosted AI, build with --build-arg BUNDLE_MODEL=no. The Railway configuration selects the Dockerfile and health path. Attach the volume and enable public networking in the host dashboard. Keep the service funded and active through 31 January 2027.
 
 ```sh
 docker build -t krikbuzz-live .
 docker run --rm -p 3000:3000 -v krikbuzz-data:/data -e AI_KEY -e AI_MODEL -e AI_URL krikbuzz-live
 ```
 
-After deploying, verify health, sign up, submit a pick and wait for settlement. Disconnect and reconnect with the previous sequence. Restart the service and check that the sequence and account survive. Confirm provider calls in the provider dashboard. Run the read-only fan-out check from a machine with a synchronized clock using `node probe.js https://your-host`.
+After deploying, verify health, sign up, submit a pick and wait for settlement. Disconnect and reconnect with the previous sequence. Restart the service and check that the sequence and account survive. Check the local inference counter or the provider dashboard. Run the read-only fan-out check from a machine with a synchronized clock using `node probe.js https://your-host`.
 
 ## Contract
 
@@ -64,6 +70,10 @@ The innings counter increases across loops. Over numbers are one-based. Use the 
 
 ## Browser features
 
-After a successful online visit, the service worker caches the shell and local storage keeps the current innings for offline viewing. Use HTTPS or localhost. Voice questions require browser speech recognition and microphone permission. Wicket alerts work while the page is open. There is no background push service.
+After a successful online visit, the service worker caches the shell and local storage keeps the current innings for offline viewing. Use HTTPS or localhost. Voice questions require browser speech recognition and microphone permission. Signed-in fans can opt into Web Push for wickets on supported browsers. The server saves VAPID keys and subscriptions in SQLite. Set VAPID_SUBJECT to your contact URI if needed. The browser falls back to page alerts when push is unavailable.
+
+## Two WebSocket instances
+
+Start a private Redis service and set REDIS_URL on the primary before npm start. In a second process, set the same REDIS_URL, PRIMARY_URL=http://127.0.0.1:3000 and PORT=3001, then run npm run gateway. Replace loopback with the private primary address on separate machines. Route client traffic to either instance. Only the primary needs a volume or model. Use a private network for the upstream HTTP connection. The secondary proxies HTTP and receives live events from Redis. The integration test launches both processes and splits 50 clients between them.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for replay, scoring, grounding, tests and scaling limits.

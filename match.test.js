@@ -48,6 +48,7 @@ test("HTTP contracts, fan-out and reconnect", { timeout: 20000 }, async (t) => {
       HOST: "127.0.0.1",
       DATA_DIR: dir,
       AI_KEY: "",
+      LOCAL_AI: "off",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
